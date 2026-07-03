@@ -1,5 +1,6 @@
 // 回测中心（/backtest）：形态胜率 / 期权期望值 / 权重优化
 import { runPatternBacktests, runOptionsEV, optimizeWeights } from "@/src/engines/backtest";
+import { warmupData } from "@/src/data/provider";
 import { Card, SectionTitle } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,8 @@ const PATTERN_NAMES: Record<string, string> = {
   BREAKDOWN: "技术破位（做空）",
 };
 
-export default function BacktestPage() {
+export default async function BacktestPage() {
+  await warmupData();
   const patterns = runPatternBacktests();
   const optionsEV = runOptionsEV();
   const weights = optimizeWeights();

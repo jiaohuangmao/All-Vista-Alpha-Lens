@@ -6,6 +6,7 @@
 // ============================================================
 import type { OHLCVBar, SeriesMap } from "@/src/types";
 import { mulberry32, strSeed } from "@/src/lib/indicators";
+import { ensureLiveData, liveSeries, isLive } from "@/src/data/live";
 
 const CAL_BARS = 380; // > calcBars 350
 
@@ -143,8 +144,27 @@ function tradingDates(n: number): string[] {
 
 const seriesCache: SeriesMap = {};
 
-/** 生成确定性合成 OHLCV 序列 */
+/** 全部需拉取的美股符号（宏观代理 + 主题 ETF + 扫描宇宙） */
+export function allUsSymbols(): string[] {
+  const themeEtfs = ["SMH", "IGV", "SKYY", "CIBR", "BOTZ", "AIQ"];
+  return Array.from(new Set<string>([...MACRO_SYMBOLS, ...themeEtfs, ...STOCK_UNIVERSE.map((s) => s.ticker)]));
+}
+
+/** live 模式预热（页面/API 入口调用，15 分钟缓存） */
+export async function warmupData(): Promise<void> {
+  await ensureLiveData(allUsSymbols(), CN_UNIVERSE.map((s) => s.ticker));
+}
+
+/**
+ * 获取 OHLCV 序列：
+ * live 模式优先返回真实数据（Polygon/Tushare），
+ * 拉取失败或无代理的符号回退到确定性合成数据。
+ */
 export function getSeries(symbol: string): OHLCVBar[] {
+  if (isLive()) {
+    const real = liveSeries(symbol);
+    if (real && real.length >= 30) return real;
+  }
   if (seriesCache[symbol]) return seriesCache[symbol];
   const prof = DEMO_PROFILE[symbol] ?? { base: 100, drift: 0.0004, vol: 0.015, late: 0 };
   const rng = mulberry32(strSeed(symbol));
@@ -206,62 +226,5 @@ export function basketDollarVolume(symbols: string[]): number[] {
   return out;
 }
 
-// ------------------------------------------------------------
-// Live 适配器（填入密钥后可用；MVP 下自动回退 demo）
-// ------------------------------------------------------------
-
-export const isLiveMode = () =>
-  process.env.DATA_MODE === "live" && !!process.env.POLYGON_API_KEY;
-
-/** Polygon.io 日线聚合（live 模式） */
-export async function fetchPolygonDaily(ticker: string, days = 380): Promise<OHLCVBar[] | null> {
-  const key = process.env.POLYGON_API_KEY;
-  if (!key) return null;
-  const to = new Date().toISOString().slice(0, 10);
-  const from = new Date(Date.now() - days * 86400e3 * 1.5).toISOString().slice(0, 10);
-  const url = `https://api.polygon.io/v2/aggs/ticker/${ticker}/range/1/day/${from}/${to}?adjusted=true&sort=asc&limit=5000&apiKey=${key}`;
-  try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const json = await res.json();
-    return (json.results ?? []).map((r: any) => ({
-      date: new Date(r.t).toISOString().slice(0, 10),
-      open: r.o, high: r.h, low: r.l, close: r.c, volume: r.v,
-    }));
-  } catch {
-    return null;
-  }
-}
-
-/** Unusual Whales GEX（live 模式） */
-export async function fetchUnusualWhalesGex(): Promise<number | null> {
-  const key = process.env.UNUSUAL_WHALES_API_KEY;
-  if (!key) return null;
-  try {
-    const res = await fetch("https://api.unusualwhales.com/api/market/spike/gex", {
-      headers: { Authorization: `Bearer ${key}` },
-    });
-    if (!res.ok) return null;
-    const json = await res.json();
-    return json?.data?.net_gamma ?? null;
-  } catch {
-    return null;
-  }
-}
-
-/** Tushare 通用接口（live 模式） */
-export async function fetchTushare(apiName: string, params: Record<string, string>): Promise<any | null> {
-  const token = process.env.TUSHARE_TOKEN;
-  if (!token) return null;
-  try {
-    const res = await fetch("http://api.tushare.pro", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ api_name: apiName, token, params, fields: "" }),
-    });
-    if (!res.ok) return null;
-    return (await res.json())?.data ?? null;
-  } catch {
-    return null;
-  }
-}
+// Live 适配器实现见 src/data/live.ts（Polygon / Tushare / Unusual Whales）
+export const isLiveMode = isLive;

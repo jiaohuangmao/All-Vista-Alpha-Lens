@@ -1,11 +1,13 @@
 // 本周末日期权页（/weekly-options）
 import { weeklyOptionsSignals } from "@/src/engines/signal";
+import { warmupData } from "@/src/data/provider";
 import { buildMacroSnapshot } from "@/src/engines/macro";
 import { SignalCardView, Card } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
-export default function WeeklyOptionsPage() {
+export default async function WeeklyOptionsPage() {
+  await warmupData();
   const signals = weeklyOptionsSignals();
   const m = buildMacroSnapshot();
   const dow = new Date().getDay();

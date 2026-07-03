@@ -1,5 +1,6 @@
 // 板块轮动页（/rotation）：11 主题热力图 + 归因矩阵
 import { buildRotationSnapshot } from "@/src/engines/rotation";
+import { warmupData } from "@/src/data/provider";
 import { Card, SectionTitle } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,8 @@ function heatColor(state: number, score: number): string {
   return "bg-gray-500/10 border-gray-500/30";
 }
 
-export default function RotationPage() {
+export default async function RotationPage() {
+  await warmupData();
   const r = buildRotationSnapshot();
   const attr = r.attribution;
 

@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
+import { warmupData } from "@/src/data/provider";
 import { generateSignals } from "@/src/engines/signal";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
+  await warmupData();
   const { searchParams } = new URL(req.url);
   const market = searchParams.get("market");
   const direction = searchParams.get("direction");

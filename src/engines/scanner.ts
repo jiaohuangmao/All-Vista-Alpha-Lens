@@ -6,6 +6,7 @@ import type { ScanCandidate, PatternType, ThemeKey } from "@/src/types";
 import { roc, sma, round, mulberry32, strSeed } from "@/src/lib/indicators";
 import { getSeries, STOCK_UNIVERSE, CN_UNIVERSE } from "@/src/data/provider";
 import { buildRotationSnapshot } from "@/src/engines/rotation";
+import { liveFlowAlerts, liveCnFlow } from "@/src/data/live";
 
 /** 美股默认因子权重 */
 export const US_WEIGHTS = {
@@ -124,9 +125,25 @@ function demoFactor(ticker: string, salt: string, lo: number, hi: number): numbe
   return Math.round(lo + rng() * (hi - lo));
 }
 
-/** 期权异动因子（UOA / OI 变化 / IV Percentile）*/
+/** 期权异动因子（UOA / OI 变化 / IV Percentile）
+ *  live 模式优先使用 Unusual Whales Flow Alerts 真实数据 */
 function optionsFlowFactor(ticker: string, direction: "LONG" | "SHORT"): { score: number; detail: string; ivPct: number } {
   const ivPct = demoFactor(ticker, "iv", 15, 92);
+
+  const alerts = liveFlowAlerts(ticker);
+  if (alerts) {
+    const callPrem = alerts.filter((a) => a.isCall).reduce((s, a) => s + a.premium, 0);
+    const putPrem = alerts.filter((a) => !a.isCall).reduce((s, a) => s + a.premium, 0);
+    const total = callPrem + putPrem;
+    const dirPrem = direction === "LONG" ? callPrem : putPrem;
+    // 强度：总权利金规模（log 缩放）× 方向占比
+    const sizeScore = Math.min(60, Math.log10(Math.max(total, 1)) * 9);
+    const dirRatio = total > 0 ? dirPrem / total : 0.5;
+    const score = Math.round(Math.min(100, sizeScore + dirRatio * 40));
+    const detail = `UW 实时异动 ${alerts.length} 笔，Call $${(callPrem / 1e6).toFixed(1)}M / Put $${(putPrem / 1e6).toFixed(1)}M，IV Pctile ${ivPct}`;
+    return { score, detail, ivPct };
+  }
+
   const uoa = demoFactor(ticker, "uoa", 20, 95);
   const detail = direction === "LONG"
     ? `检测到 Call 端 UOA 强度 ${uoa}/100，IV Percentile ${ivPct}`
@@ -239,12 +256,46 @@ export function scanUS(): ScanCandidate[] {
 export function scanCN(): ScanCandidate[] {
   return CN_UNIVERSE.map((stock) => {
     const seed = stock.ticker;
-    const technical = demoFactor(seed, "cn-tech", 30, 92);
-    const capitalFlow = demoFactor(seed, "cn-flow", 25, 95);
+    const bars = getSeries(stock.ticker); // live 模式为 Tushare 真实日线
+    const hasReal = bars.length >= 60;
+
+    // 技术分：真实数据时用形态识别，否则 demo
+    let technical: number;
+    let patternDetail: string;
+    let pattern: PatternType = "NONE";
+    let direction: "LONG" | "SHORT";
+    if (hasReal) {
+      const pat = detectPattern(stock.ticker);
+      technical = Math.round(pat.score);
+      pattern = pat.pattern;
+      patternDetail = `${stock.industry} · ${pat.detail}`;
+      direction = pat.direction;
+    } else {
+      technical = demoFactor(seed, "cn-tech", 30, 92);
+      patternDetail = `${stock.industry} · 主力净流入 + 北向资金跟踪（Tushare）`;
+      direction = technical >= 50 ? "LONG" : "SHORT";
+    }
+
+    // 资金流分：live 模式用 Tushare moneyflow 近5日主力净流入
+    const realFlow = liveCnFlow(stock.ticker); // 万元
+    let capitalFlow: number;
+    let flowDetail = "";
+    if (realFlow !== null) {
+      // 净流入按标的规模缩放：以 log 映射至 0-100，正流入 > 50
+      const scaled = 50 + Math.sign(realFlow) * Math.min(48, Math.log10(Math.abs(realFlow) + 1) * 10);
+      capitalFlow = Math.round(Math.max(2, Math.min(98, scaled)));
+      flowDetail = `近5日主力净流入 ${(realFlow / 10000).toFixed(2)} 亿元（Tushare 实时）`;
+      if (realFlow < 0 && direction === "LONG" && technical < 60) direction = "SHORT";
+    } else {
+      capitalFlow = demoFactor(seed, "cn-flow", 25, 95);
+    }
+
     const sentiment = demoFactor(seed, "cn-sent", 20, 90);
     const catalyst = demoFactor(seed, "cn-cat", 20, 85);
-    const price = demoFactor(seed, "cn-px", 10, 1800) + demoFactor(seed, "cn-px2", 0, 99) / 100;
-    const direction: "LONG" | "SHORT" = technical >= 50 ? "LONG" : "SHORT";
+    const price = hasReal
+      ? bars[bars.length - 1].close
+      : demoFactor(seed, "cn-px", 10, 1800) + demoFactor(seed, "cn-px2", 0, 99) / 100;
+
     const subScores = { technical, optionsFlow: 0, capitalFlow, sentiment, catalyst };
     const compositeScore = Math.round(
       technical * CN_WEIGHTS.technical + capitalFlow * CN_WEIGHTS.capitalFlow +
@@ -254,9 +305,9 @@ export function scanCN(): ScanCandidate[] {
       ticker: stock.ticker,
       name: stock.name,
       market: "CN" as const,
-      price,
-      pattern: "NONE" as PatternType,
-      patternDetail: `${stock.industry} · 主力净流入 + 北向资金跟踪（Tushare）`,
+      price: round(price, 2),
+      pattern,
+      patternDetail: flowDetail ? `${patternDetail}；${flowDetail}` : patternDetail,
       subScores,
       compositeScore,
       direction,

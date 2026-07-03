@@ -1,5 +1,6 @@
 // 标的详情页（/stock/:ticker）
 import { getSeries, STOCK_UNIVERSE } from "@/src/data/provider";
+import { warmupData } from "@/src/data/provider";
 import { detectPattern } from "@/src/engines/scanner";
 import { generateSignals } from "@/src/engines/signal";
 import { THEMES } from "@/src/engines/rotation";
@@ -8,7 +9,8 @@ import PriceChart from "@/components/PriceChart";
 
 export const dynamic = "force-dynamic";
 
-export default function StockPage({ params }: { params: { ticker: string } }) {
+export default async function StockPage({ params }: { params: { ticker: string } }) {
+  await warmupData();
   const ticker = decodeURIComponent(params.ticker).toUpperCase();
   const meta = STOCK_UNIVERSE.find((s) => s.ticker === ticker);
   const bars = getSeries(ticker).slice(-120);

@@ -9,6 +9,7 @@ import type {
 } from "@/src/types";
 import { roc, sma, round } from "@/src/lib/indicators";
 import { closes } from "@/src/data/provider";
+import { liveGex } from "@/src/data/live";
 
 const N = 5; // 默认 ROC 周期
 
@@ -193,8 +194,8 @@ export function computeMechanicalFlow(now = new Date()): MechanicalFlowState {
   const eomRebalanceActive = day > daysInMonth - 7;
   const eoqRebalanceActive = [3, 6, 9, 12].includes(month) && day > daysInMonth - 14;
 
-  // demo：赢家/输家板块（live 模式由轮动引擎当月涨幅排序得出）
-  const dealerNetGamma = -1.8; // 单位：十亿美元（demo，与 VIX 抬升一致的负 Gamma 环境）
+  // Dealer Net Gamma：live 模式取 Unusual Whales SPY Spot GEX，否则用 demo 值
+  const dealerNetGamma = liveGex() ?? -1.8; // 单位：十亿美元
   const zeroDteVolumePct = 43.5;
 
   return {

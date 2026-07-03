@@ -1,6 +1,7 @@
-node_modules/
-.next/
 *.log
+.cache/
 .env
 .env.local
+.next/
 drizzle/*.sql.bak
+node_modules/

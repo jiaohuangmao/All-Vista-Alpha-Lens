@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { isLive } from "@/src/data/live";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -38,8 +39,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               ))}
             </nav>
             <div className="ml-auto hidden items-center gap-2 text-xs text-gray-500 md:flex">
-              <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-terminal-green" />
-              DEMO 数据模式
+              <span className={`inline-block h-2 w-2 animate-pulse rounded-full ${isLive() ? "bg-terminal-cyan" : "bg-terminal-green"}`} />
+              {isLive() ? "LIVE 数据模式（Polygon + Tushare）" : "DEMO 数据模式"}
             </div>
           </div>
         </header>

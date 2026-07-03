@@ -1,11 +1,13 @@
 // 信号流页（/signals）：瀑布流 + 过滤
 import { generateSignals } from "@/src/engines/signal";
+import { warmupData } from "@/src/data/provider";
 import { SignalCardView, BiasBadge } from "@/components/ui";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
-export default function SignalsPage({ searchParams }: { searchParams: { market?: string; direction?: string; minScore?: string } }) {
+export default async function SignalsPage({ searchParams }: { searchParams: { market?: string; direction?: string; minScore?: string } }) {
+  await warmupData();
   let signals = generateSignals();
   const { market, direction, minScore } = searchParams;
   if (market) signals = signals.filter((s) => s.market === market);

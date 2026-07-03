@@ -1,5 +1,6 @@
 // 宏观大盘 Dashboard（/）
 import { buildMacroSnapshot } from "@/src/engines/macro";
+import { warmupData } from "@/src/data/provider";
 import { Card, SectionTitle, StateBadge, BiasBadge, COLOR_MAP } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,8 @@ function MetricRow({ label, value }: { label: string; value: number }) {
   );
 }
 
-export default function MacroPage() {
+export default async function MacroPage() {
+  await warmupData();
   const m = buildMacroSnapshot();
 
   return (
