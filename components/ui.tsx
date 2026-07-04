@@ -1,5 +1,5 @@
 // 共享 UI 组件（深色终端主题）
-import type { StateColor, SignalCard } from "@/src/types";
+import type { StateColor, SignalCard, WatchPoolEntry } from "@/src/types";
 import Link from "next/link";
 
 export const COLOR_MAP: Record<StateColor, { text: string; bg: string; border: string }> = {
@@ -124,5 +124,68 @@ export function SignalCardView({ s }: { s: SignalCard }) {
         <span className="ml-auto">失效 {new Date(s.expiresAt).toLocaleDateString("zh-CN")}</span>
       </div>
     </div>
+  );
+}
+
+/** 观察池表格：展示通过扫描但未达信号门槛的候选（观察级别，非交易信号） */
+export function WatchPoolView({ pool, title = "观察池 · 未达标候选" }: { pool: WatchPoolEntry[]; title?: string }) {
+  if (pool.length === 0) return null;
+  return (
+    <Card>
+      <div className="mb-2 flex items-center gap-2">
+        <span className="text-sm font-bold text-gray-200">{title}</span>
+        <span className="rounded border border-yellow-500/40 bg-yellow-500/10 px-1.5 py-0.5 text-[10px] text-terminal-yellow">
+          仅观察 · 非交易信号
+        </span>
+        <span className="ml-auto text-xs text-gray-500">{pool.length} 个候选 · 按距门槛差距排序</span>
+      </div>
+      <p className="mb-3 text-xs text-gray-500">
+        以下标的通过扫描但被当前宏观环境规则过滤。宏观 Bias 转向（门槛/权重恢复）时，差距小的候选将率先转为正式信号。
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="border-b border-terminal-border text-left text-gray-500">
+              <th className="py-1.5 pr-3">标的</th>
+              <th className="py-1.5 pr-3">方向</th>
+              <th className="py-1.5 pr-3">原始分</th>
+              <th className="py-1.5 pr-3">调整后</th>
+              <th className="py-1.5 pr-3">门槛</th>
+              <th className="py-1.5 pr-3">差距</th>
+              <th className="py-1.5 pr-3">被过滤原因</th>
+              <th className="py-1.5">形态 / 技术面</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pool.map((w) => (
+              <tr key={`${w.ticker}-${w.direction}`} className="border-b border-terminal-border/50 text-gray-300">
+                <td className="py-1.5 pr-3">
+                  {w.market === "US" ? (
+                    <Link href={`/stock/${w.ticker}`} className="font-bold text-terminal-cyan hover:underline">
+                      {w.ticker}
+                    </Link>
+                  ) : (
+                    <span className="font-bold">{w.ticker}</span>
+                  )}
+                  <span className="ml-1.5 text-gray-500">{w.name}</span>
+                </td>
+                <td className={`py-1.5 pr-3 font-bold ${w.direction === "LONG" ? "text-terminal-green" : "text-terminal-red"}`}>
+                  {w.direction === "LONG" ? "做多" : "做空"}
+                </td>
+                <td className="py-1.5 pr-3">{w.rawScore}</td>
+                <td className="py-1.5 pr-3 font-bold text-gray-100">{w.adjustedScore}</td>
+                <td className="py-1.5 pr-3 text-gray-500">≥{w.requiredScore}</td>
+                <td className={`py-1.5 pr-3 font-bold ${w.gap <= 5 ? "text-terminal-yellow" : "text-gray-500"}`}>
+                  -{w.gap}
+                  {w.gap <= 5 && <span className="ml-1 text-[10px]">接近转正</span>}
+                </td>
+                <td className="py-1.5 pr-3 text-gray-500">{w.filterReason}</td>
+                <td className="py-1.5 text-gray-500">{w.patternDetail}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Card>
   );
 }

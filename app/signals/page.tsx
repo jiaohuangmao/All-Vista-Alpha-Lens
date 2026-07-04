@@ -1,18 +1,22 @@
 // 信号流页（/signals）：瀑布流 + 过滤
-import { generateSignals } from "@/src/engines/signal";
+import { generateSignalsWithPool } from "@/src/engines/signal";
 import { warmupData } from "@/src/data/provider";
-import { SignalCardView, BiasBadge } from "@/components/ui";
+import { SignalCardView, BiasBadge, WatchPoolView } from "@/components/ui";
 import Link from "next/link";
 
 export const dynamic = "force-dynamic";
 
 export default async function SignalsPage({ searchParams }: { searchParams: { market?: string; direction?: string; minScore?: string } }) {
   await warmupData();
-  let signals = generateSignals();
+  const { signals: allSignals, watchPool } = generateSignalsWithPool();
+  let signals = allSignals;
   const { market, direction, minScore } = searchParams;
   if (market) signals = signals.filter((s) => s.market === market);
   if (direction) signals = signals.filter((s) => s.direction === direction);
   if (minScore) signals = signals.filter((s) => s.compositeScore >= Number(minScore));
+  let pool = watchPool;
+  if (market) pool = pool.filter((w) => w.market === market);
+  if (direction) pool = pool.filter((w) => w.direction === direction);
 
   const filterLink = (params: Record<string, string | undefined>, label: string, active: boolean) => {
     const qs = new URLSearchParams();
@@ -58,6 +62,8 @@ export default async function SignalsPage({ searchParams }: { searchParams: { ma
       {signals.length === 0 && (
         <div className="py-16 text-center text-gray-500">当前过滤条件下无活跃信号</div>
       )}
+
+      <WatchPoolView pool={pool} />
     </div>
   );
 }

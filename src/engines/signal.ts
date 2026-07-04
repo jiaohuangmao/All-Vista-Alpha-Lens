@@ -2,7 +2,7 @@
 // 信号生成与期权策略引擎（Signal & Options Engine）— 第五部分
 // 信号卡片 + IV 环境感知策略切换 + 到期日选择 + 信号衰减
 // ============================================================
-import type { SignalCard, ScanCandidate, MacroSnapshot, OptionsStrategy, IVRegime } from "@/src/types";
+import type { SignalCard, ScanCandidate, MacroSnapshot, OptionsStrategy, IVRegime, WatchPoolEntry } from "@/src/types";
 import { sma, round } from "@/src/lib/indicators";
 import { getSeries } from "@/src/data/provider";
 import { scanUS, scanCN } from "@/src/engines/scanner";
@@ -181,10 +181,41 @@ function makeId(ticker: string): string {
 }
 
 export function generateSignals(macro?: MacroSnapshot): SignalCard[] {
+  return generateSignalsWithPool(macro).signals;
+}
+
+/** 观察池最低展示分（调整后），低于此分的候选不进观察池 */
+const WATCH_POOL_MIN_SCORE = 45;
+
+/**
+ * 完整生成结果：正式信号 + 观察池。
+ * 观察池收录“通过扫描但被环境规则过滤”的候选（如 Bear 环境压制的 Long），
+ * 便于宏观转向时提前跟踪。
+ */
+export function generateSignalsWithPool(macro?: MacroSnapshot): { signals: SignalCard[]; watchPool: WatchPoolEntry[] } {
   const m = macro ?? buildMacroSnapshot();
   const now = new Date();
   const candidates = [...scanUS(), ...scanCN()];
   const cards: SignalCard[] = [];
+  const watchPool: WatchPoolEntry[] = [];
+
+  const addToPool = (c: ScanCandidate, adjusted: number, required: number, reason: string) => {
+    if (adjusted < WATCH_POOL_MIN_SCORE) return; // 分数过低不值得跟踪
+    watchPool.push({
+      ticker: c.ticker,
+      name: c.name,
+      market: c.market,
+      direction: c.direction,
+      rawScore: c.compositeScore,
+      adjustedScore: adjusted,
+      requiredScore: required,
+      gap: round(required - adjusted, 0),
+      filterReason: reason,
+      pattern: c.pattern,
+      patternDetail: c.patternDetail,
+      macroBias: m.macroBias,
+    });
+  };
 
   for (const c of candidates) {
     // 应用 Macro Bias 权重
@@ -192,13 +223,23 @@ export function generateSignals(macro?: MacroSnapshot): SignalCard[] {
     const adjusted = Math.min(100, Math.round(c.compositeScore * mult));
 
     // Bear 环境做多信号需更高分数
-    const minScore = (m.macroBias === "BEAR" || m.macroBias === "STRONG_BEAR") && c.direction === "LONG"
-      ? BEAR_LONG_MIN_SCORE
-      : SIGNAL_MIN_SCORE;
-    if (adjusted < minScore) continue;
+    const bearSuppressed = (m.macroBias === "BEAR" || m.macroBias === "STRONG_BEAR") && c.direction === "LONG";
+    const minScore = bearSuppressed ? BEAR_LONG_MIN_SCORE : SIGNAL_MIN_SCORE;
+    if (adjusted < minScore) {
+      addToPool(
+        c, adjusted, minScore,
+        bearSuppressed
+          ? `${m.macroBias} 环境做多门槛提高至 ${BEAR_LONG_MIN_SCORE}（权重 ×${m.longWeightMultiplier}）`
+          : `低于展示阈值 ${minScore}`,
+      );
+      continue;
+    }
 
     // 做空信号：无三重确认则要求更高分数
-    if (c.direction === "SHORT" && c.market === "US" && !c.shortTripleConfirmed && adjusted < 70) continue;
+    if (c.direction === "SHORT" && c.market === "US" && !c.shortTripleConfirmed && adjusted < 70) {
+      addToPool(c, adjusted, 70, "做空缺少三重确认，门槛提高至 70");
+      continue;
+    }
 
     const equity = buildEquity(c);
     const options = buildOptions(c, m.mechanical.gexRegime, now);
@@ -229,7 +270,11 @@ export function generateSignals(macro?: MacroSnapshot): SignalCard[] {
     });
   }
 
-  return cards.sort((a, b) => b.compositeScore - a.compositeScore);
+  return {
+    signals: cards.sort((a, b) => b.compositeScore - a.compositeScore),
+    // 观察池排序：距门槛差距小的在前（最接近转正）
+    watchPool: watchPool.sort((a, b) => a.gap - b.gap || b.adjustedScore - a.adjustedScore),
+  };
 }
 
 /** 本周末日期权：本周到期（isWeekly）且 R/R 高的美股期权信号 */

@@ -1,15 +1,18 @@
 // 本周末日期权页（/weekly-options）
-import { weeklyOptionsSignals } from "@/src/engines/signal";
+import { weeklyOptionsSignals, generateSignalsWithPool } from "@/src/engines/signal";
 import { warmupData } from "@/src/data/provider";
 import { buildMacroSnapshot } from "@/src/engines/macro";
-import { SignalCardView, Card } from "@/components/ui";
+import { SignalCardView, Card, WatchPoolView } from "@/components/ui";
 
 export const dynamic = "force-dynamic";
 
 export default async function WeeklyOptionsPage() {
   await warmupData();
-  const signals = weeklyOptionsSignals();
   const m = buildMacroSnapshot();
+  const { watchPool } = generateSignalsWithPool(m);
+  const signals = weeklyOptionsSignals();
+  // 本页只展示美股观察池（周期权仅适用美股）
+  const usPool = watchPool.filter((w) => w.market === "US");
   const dow = new Date().getDay();
   const lateWeek = dow === 4 || dow === 5;
 
@@ -43,6 +46,8 @@ export default async function WeeklyOptionsPage() {
       {signals.length === 0 && (
         <div className="py-16 text-center text-gray-500">本周暂无符合条件的末日期权机会</div>
       )}
+
+      <WatchPoolView pool={usPool} title="观察池 · 未达标候选（含被 Bear 环境压制的做多机会）" />
     </div>
   );
 }

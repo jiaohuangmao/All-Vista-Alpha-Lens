@@ -272,6 +272,22 @@ export interface ScanCandidate {
   catalystDates?: { type: string; date: string; description: string }[];
 }
 
+/** 观察池条目：通过扫描但未达信号门槛的候选（如 Bear 环境被压制的 Long） */
+export interface WatchPoolEntry {
+  ticker: string;
+  name: string;
+  market: "US" | "CN";
+  direction: "LONG" | "SHORT";
+  rawScore: number; // 扫描原始综合分
+  adjustedScore: number; // 应用 Macro Bias 权重后
+  requiredScore: number; // 当前环境下的入选门槛
+  gap: number; // 距门槛差距（requiredScore - adjustedScore）
+  filterReason: string; // 被过滤原因
+  pattern: PatternType;
+  patternDetail: string;
+  macroBias: MacroBias;
+}
+
 // ---------- 回测引擎 ----------
 
 export interface PatternBacktestResult {

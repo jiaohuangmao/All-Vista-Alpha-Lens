@@ -10,7 +10,7 @@ import {
   buildRotationSnapshot, themeReason,
 } from "../src/engines/rotation";
 import type { ThemeMetrics, AttributionScores } from "../src/types";
-import { selectStrategy, selectIvRegime, computeExpiresAt, evaluateSignalStatus, generateSignals } from "../src/engines/signal";
+import { selectStrategy, selectIvRegime, computeExpiresAt, evaluateSignalStatus, generateSignals, generateSignalsWithPool } from "../src/engines/signal";
 import { detectPattern, scanUS } from "../src/engines/scanner";
 import { runPatternBacktests, optimizeWeights } from "../src/engines/backtest";
 
@@ -206,6 +206,26 @@ describe("信号与期权引擎", () => {
       if (s.options && s.options.ivPercentile > 70) {
         expect(s.options.strategy).toContain("SPREAD");
       }
+    }
+  });
+
+  it("观察池收录被过滤候选且与正式信号不重叠", () => {
+    const { signals, watchPool } = generateSignalsWithPool();
+    // 观察池条目均未达门槛，且字段完整
+    for (const w of watchPool) {
+      expect(w.adjustedScore).toBeLessThan(w.requiredScore);
+      expect(w.gap).toBeGreaterThan(0);
+      expect(w.adjustedScore).toBeGreaterThanOrEqual(45); // 低于 45 不收录
+      expect(w.filterReason.length).toBeGreaterThan(0);
+    }
+    // 同一 ticker+方向 不会同时出现在信号和观察池
+    const sigKeys = new Set(signals.map((s) => `${s.ticker}:${s.direction}`));
+    for (const w of watchPool) {
+      expect(sigKeys.has(`${w.ticker}:${w.direction}`)).toBe(false);
+    }
+    // 排序：距门槛差距小的在前
+    for (let i = 1; i < watchPool.length; i++) {
+      expect(watchPool[i].gap).toBeGreaterThanOrEqual(watchPool[i - 1].gap);
     }
   });
 });
